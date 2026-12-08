@@ -1,0 +1,24 @@
+#passGate{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:#f3f6f5;font-family:'IBM Plex Sans','Helvetica Neue',Arial,sans-serif}
+#passGate .pg-card{width:100%;max-width:330px;text-align:center;background:#fff;border:1px solid #d6e0dd;
+  border-radius:14px;padding:30px 24px 26px;box-shadow:0 1px 2px rgba(16,40,38,.06),0 8px 28px rgba(16,40,38,.08)}
+#passGate .pg-mark{width:50px;height:50px;margin:0 auto 14px;border-radius:13px;background:#0f5f5c;color:#fff;
+  display:grid;place-items:center;font-family:'Archivo',Arial,sans-serif;font-weight:700;font-size:20px}
+#passGate h1{margin:0;font-family:'Archivo',Arial,sans-serif;font-size:20px;color:#15201f;letter-spacing:-.01em}
+#passGate p{margin:3px 0 20px;font-size:12.5px;color:#7d908c}
+#passGate input{width:100%;padding:12px 14px;font-size:16px;border:1px solid #c2d0cd;border-radius:9px;
+  background:#fff;color:#15201f;text-align:center;letter-spacing:.04em}
+#passGate input:focus{outline:2px solid #0f5f5c;outline-offset:1px}
+#passGate button{width:100%;margin-top:10px;padding:12px 14px;font-size:15px;font-weight:600;border:0;
+  border-radius:9px;background:#0f5f5c;color:#fff;cursor:pointer;font-family:inherit}
+#passGate button:disabled{opacity:.6;cursor:default}
+#passGate .pg-msg{min-height:18px;margin-top:11px;font-size:12.5px;color:#a92119}
+@media (prefers-color-scheme:dark){
+  #passGate{background:#0d1413}
+  #passGate .pg-card{background:#151f1e;border-color:#2a3836;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+  #passGate .pg-mark{background:#5ccfc8;color:#0d1413}
+  #passGate h1{color:#e7efed} #passGate p{color:#7b908c}
+  #passGate input{background:#1d2927;border-color:#374845;color:#e7efed}
+  #passGate button{background:#5ccfc8;color:#0d1413}
+  #passGate .pg-msg{color:#ff9c92}
+}
