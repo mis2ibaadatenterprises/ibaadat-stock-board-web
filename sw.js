@@ -1,5 +1,5 @@
 /* Offline shell. Bumping CACHE drops the old copy on the next visit. */
-const CACHE = 'stockboard-v1';
+const CACHE = 'stockboard-v2';
 const SHELL = [
   './', './index.html', './web-bridge.js', './gate.css', './fonts.css', './data.enc',
   './manifest.webmanifest',
@@ -8,6 +8,12 @@ const SHELL = [
   './vendor/xlsx.full.min.js', './vendor/jspdf.umd.min.js', './vendor/jspdf.plugin.autotable.min.js',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'
 ];
+
+/* The stock data is republished daily, so it must never be served from cache
+   while the network is reachable — otherwise a device keeps the snapshot it
+   first installed. Everything else is immutable per release and stays
+   cache-first. */
+const LIVE = /\/data\.enc(\?.*)?$/;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -21,6 +27,21 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+
+  if (LIVE.test(new URL(e.request.url, self.location.href).pathname)) {
+    // Network first, falling back to the last good copy when offline.
+    e.respondWith(
+      fetch(e.request, { cache: 'no-store' }).then(res => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(e.request, copy));
+        }
+        return res;
+      }).catch(() => caches.match(e.request).then(hit => hit || Promise.reject(new Error('offline, no cached data'))))
+    );
+    return;
+  }
+
   e.respondWith(
     caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
       if (res && res.status === 200 && res.type === 'basic') {
