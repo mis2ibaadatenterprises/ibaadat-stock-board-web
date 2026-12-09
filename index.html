@@ -153,6 +153,7 @@ tbody tr.row.open{background:var(--accentSoft)}
 .pill.w{background:var(--warnSoft);color:var(--warn);border-color:var(--warnLine)}
 .pill.g{background:var(--goodSoft);color:var(--good);border-color:var(--goodLine)}
 .pill.m{background:var(--muteSoft);color:var(--mute);border-color:var(--line2)}
+.pill.npl{margin-left:5px}
 .chev{display:inline-block;transition:transform .15s;color:var(--ink3)}
 tr.row.open .chev{transform:rotate(90deg)}
 .delta.c{color:var(--crit);font-weight:600}
@@ -270,7 +271,7 @@ body.dl-ok .dlonly{display:inline-flex!important}
       </div>
     </div>
     <div class="spacer"></div>
-    <div class="asof">Stock as on <b id="asof">02 Dec 2026</b></div>
+    <div class="asof">Stock as on <b id="asof">—</b></div>
     <div class="roleSel" role="group" aria-label="Who is viewing">
       <button type="button" data-role="admin" aria-pressed="true">Admin</button>
       <button type="button" data-role="godown" aria-pressed="false">Godown</button>
@@ -288,7 +289,8 @@ body.dl-ok .dlonly{display:inline-flex!important}
   </div>
   <div class="note" id="formula">
     <b>How every line is worked out.</b>
-    Max stock comes from the ARS file dated 02.12. Stock in hand is the Stock 02.12 column of the stock sheet.
+    Max stock comes from the division's ARS file. Stock in hand is the latest stock column of the
+    stock sheet, currently <b id="fAsOf">—</b>.
     Avg sale is the sheet’s own avg sale column, per month.
     <b>Refill</b> = max stock − stock in hand. <b>Excess</b> = stock in hand − max stock. Both per size, never added across sizes.
   </div>
@@ -544,7 +546,10 @@ function styleRow(s){
    '<td class="r">'+(s.nex?'<span class="sizecount"><b class="w">'+s.nex+'</b> of '+s.nsz+' · '+n(s.excess)+' pcs</span>':'<span class="dim">—</span>')+'</td>'+
    '<td class="r">'+dcov(s.cov)+'</td>'+
    '<td>'+spark(s.sp,cls)+'</td>'+
-   '<td><span class="pill '+cls+'">'+ST[s.ST].word+'</span></td></tr>';
+   '<td><span class="pill '+cls+'">'+ST[s.ST].word+'</span>'+
+     (s.npl&&s.ST!=='NOPLAN'?'<span class="pill m npl" title="'+s.npl+' of this style\u2019s '+s.nsz+
+       ' sizes have no max stock in the ARS file, so they are never flagged">'+s.npl+' no plan</span>':'')+
+   '</td></tr>';
   if(open)html+='<tr class="detail"><td colspan="8"><div class="dinner">'+
    '<div class="dtitle">Size by size — '+s.m+'</div><div class="sizes">'+
    s.kids.map(sizeCard).join('')+'</div></div></td></tr>';
@@ -853,9 +858,11 @@ fetch('data.json').then(function(r){
   return r.json();
 }).then(function(j){
   DATA=j;
-  document.getElementById('asof').textContent=(function(d){
+  var asOfText=(function(d){
     var p=d.split('-'),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     return p[2]+' '+M[+p[1]-1]+' '+p[0];})(j.asOf);
+  document.getElementById('asof').textContent=asOfText;
+  var fa=document.getElementById('fAsOf'); if(fa)fa.textContent=asOfText;
   state.filter=roles(derive(state.div).T,state.div)[state.role].filter;
   render();
 }).catch(function(err){
