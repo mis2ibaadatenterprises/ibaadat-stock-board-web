@@ -154,6 +154,20 @@ tbody tr.row.open{background:var(--accentSoft)}
 .pill.g{background:var(--goodSoft);color:var(--good);border-color:var(--goodLine)}
 .pill.m{background:var(--muteSoft);color:var(--mute);border-color:var(--line2)}
 .pill.npl{margin-left:5px}
+/* These elements set display in CSS, which beats the browser's default
+   [hidden]{display:none} — without this the sign-in box stays on screen
+   after signing in and a DSO can still see the Admin switch. */
+[hidden]{display:none!important}
+#loginGate{position:fixed;inset:0;z-index:99;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
+.lg-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:26px;max-width:340px;width:100%;text-align:center}
+.lg-mark{width:44px;height:44px;border-radius:10px;background:#0f5f5c;color:#fff;font-family:var(--display);font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+.lg-card h1{font-size:20px;margin:0 0 2px}.lg-card p{margin:0 0 18px;color:var(--ink2);font-size:13px}
+.lg-card input{width:100%;padding:12px;margin-bottom:10px;border:1px solid var(--line2);border-radius:9px;background:var(--surface2);color:var(--ink);font-size:16px;box-sizing:border-box}
+.lg-card button{width:100%;padding:12px;border:0;border-radius:9px;background:#0f5f5c;color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.lg-card button:disabled{background:var(--mute);cursor:default}
+.lg-msg{margin-top:12px;font-size:13px;color:var(--crit);min-height:18px}
+.who{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2)}
+.who button{border:1px solid var(--line2);background:var(--surface2);color:var(--ink2);border-radius:7px;padding:4px 9px;font-size:12px;cursor:pointer}
 .chev{display:inline-block;transition:transform .15s;color:var(--ink3)}
 tr.row.open .chev{transform:rotate(90deg)}
 .delta.c{color:var(--crit);font-weight:600}
@@ -274,9 +288,9 @@ body.dl-ok .dlonly{display:inline-flex!important}
     <div class="asof">Stock as on <b id="asof">—</b></div>
     <div class="roleSel" role="group" aria-label="Who is viewing">
       <button type="button" data-role="admin" aria-pressed="true">Admin</button>
-      <button type="button" data-role="godown" aria-pressed="false">Godown</button>
       <button type="button" data-role="dso" aria-pressed="false">DSO</button>
     </div>
+    <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Sign out</button></div>
   </div>
 </header>
 
@@ -295,6 +309,15 @@ body.dl-ok .dlonly{display:inline-flex!important}
     <b>Refill</b> = max stock − stock in hand. <b>Excess</b> = stock in hand − max stock. Both per size, never added across sizes.
   </div>
   <div class="tiles" id="tiles"></div>
+  <div id="loginGate" hidden><div class="lg-card">
+    <div class="lg-mark">IB</div><h1>Stock Board</h1><p>Ibaadat Enterprises</p>
+    <form id="lgForm" autocomplete="on">
+      <input id="lgUser" name="username" autocomplete="username" placeholder="Username" autocapitalize="none" spellcheck="false">
+      <input id="lgPass" name="password" type="password" autocomplete="current-password" placeholder="Password">
+      <button type="submit" id="lgGo">Sign in</button>
+    </form>
+    <div class="lg-msg" id="lgMsg"></div>
+  </div></div>
   <div id="panels"></div>
   <div class="legend" id="legend"></div>
   <div class="toolbar">
@@ -355,15 +378,17 @@ body.dl-ok .dlonly{display:inline-flex!important}
 <script>
 (function(){
 "use strict";
-var DIVS=[{k:'P2',ready:true},{k:'P1',ready:true},{k:'SPM',ready:true},{k:'Kids',ready:true}];
+var DIVS=[];   /* filled from the signed-in user's allowed divisions */
 var ST={REFILL:{cls:'c',word:'Refill'},EXCESS:{cls:'w',word:'Excess'},
         OK:{cls:'g',word:'Stock is fine'},NOPLAN:{cls:'m',word:'Not in ARS plan'}};
 function n(x){return (x==null||isNaN(x))?'—':Number(Math.round(x)).toLocaleString('en-IN');}
 function dcov(v){return (v==null)?'—':(v>=999?'999+':v.toFixed(v<10?1:0));}
 var DATA=null, CACHE={};
+var SESSION=null, ASOF='—';
+var ENDPOINT='https://script.google.com/macros/s/AKfycbx2Q9W22S2O0wTrfigEO5MmV1aPS8v0gzFEKlgjBNZ8YvnMuN5Nh9Dwf7i71zLaNPKPCw/exec';
 var state={div:'P2',role:'admin',view:'size',filter:'ALL',q:'',open:{}};
 try{
-  var r=localStorage.getItem('ims_role'); if(r&&['admin','godown','dso'].indexOf(r)>-1)state.role=r;
+  var r=localStorage.getItem('ims_role'); if(r&&['admin','dso'].indexOf(r)>-1)state.role=r;
   var v=localStorage.getItem('ims_view'); if(v==='style'||v==='size')state.view=v;
   var d=localStorage.getItem('ims_div'); if(['P1','P2','SPM','Kids'].indexOf(d)>-1)state.div=d;
 }catch(e){}
@@ -457,17 +482,10 @@ function roles(T,div){return {
  admin:{title:div+' stock position',
   sub:'Each line is one style in one size, measured against its own ARS max stock.',
   tiles:[{l:'Size items',v:n(T.items),note:'across '+T.styles+' styles',c:'a'},
-         {l:'Stock in hand',v:n(T.units),note:'pieces on 02 Dec',c:'a'},
+         {l:'Stock in hand',v:n(T.units),note:'pieces on '+ASOF,c:'a'},
          {l:'Refill',v:n(T.iRe),note:n(T.refillU)+' pcs below max · '+T.sRe+' styles',c:'c'},
          {l:'Excess',v:n(T.iEx),note:n(T.excessU)+' pcs above max · '+T.sEx+' styles',c:'w'}],
   panels:['order','clear'],filter:'ALL'},
- godown:{title:div+' — what to refill, what to clear',
-  sub:'Refill the red list up to max stock. Move the orange list out first.',
-  tiles:[{l:'Refill',v:n(T.iRe),note:n(T.refillU)+' pcs to bring in',c:'c'},
-         {l:'Zero stock',v:n(T.iOut),note:'size items fully out',c:'c'},
-         {l:'Excess',v:n(T.iEx),note:n(T.excessU)+' pcs to move out',c:'w'},
-         {l:'Stock in hand',v:n(T.units),note:'pieces on 02 Dec',c:'a'}],
-  panels:['order','out'],filter:'REFILL'},
  dso:{title:div+' — what to push in the market',
   sub:'Orange sizes are above max stock, push those. Red sizes are below max, do not promise them.',
   tiles:[{l:'Push these sizes',v:n(T.iEx),note:n(T.excessU)+' extra pcs to sell',c:'w'},
@@ -591,6 +609,8 @@ function render(){
 }
 
 var dv=document.getElementById('divs');
+function buildDivs(){
+dv.innerHTML='';
 DIVS.forEach(function(d){
   var b=document.createElement('button');
   b.type='button';b.className='div';b.dataset.div=d.k;
@@ -599,6 +619,7 @@ DIVS.forEach(function(d){
   if(!d.ready)b.title='Upload this division’s ARS file to switch it on';
   dv.appendChild(b);
 });
+}
 dv.addEventListener('click',function(e){
   var b=e.target.closest('button[data-div]');if(!b||b.disabled)return;
   state.div=b.dataset.div;state.open={};state.q='';document.getElementById('q').value='';
@@ -852,24 +873,151 @@ document.getElementById('dlBtn').addEventListener('click',function(){
     slug('Ibaadat '+state.div+' '+sec.name+' '+DATA.asOf),[sec]);
 });
 
-document.getElementById('tbody').innerHTML='<tr><td style="padding:22px 14px;color:var(--ink2)">Loading stock data…</td></tr>';
-fetch('data.json').then(function(r){
-  if(!r.ok)throw new Error('HTTP '+r.status);
-  return r.json();
-}).then(function(j){
-  DATA=j;
-  var asOfText=(function(d){
-    var p=d.split('-'),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return p[2]+' '+M[+p[1]-1]+' '+p[0];})(j.asOf);
-  document.getElementById('asof').textContent=asOfText;
-  var fa=document.getElementById('fAsOf'); if(fa)fa.textContent=asOfText;
-  state.filter=roles(derive(state.div).T,state.div)[state.role].filter;
+/* ---------- sign in ---------- */
+/* Apps Script cannot be called cross-origin: its /exec answers a fetch with a
+   302 that carries no CORS headers, GET and POST alike. A script tag is not
+   bound by CORS, so the endpoint answers as JSONP. The password is never put
+   in the URL — the server hands out a one-time nonce and we return an HMAC of
+   it, which is useless to anyone who captures it. */
+var jpn = 0;
+function jsonp(params, ms) {
+  return new Promise(function (resolve, reject) {
+    var cb = 'ims_cb_' + (++jpn) + '_' + Date.now();
+    var s = document.createElement('script');
+    var timer = setTimeout(function () { done(); reject(new Error('The server did not answer.')); }, ms || 45000);
+    function done() { clearTimeout(timer); try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+                      if (s.parentNode) s.parentNode.removeChild(s); }
+    window[cb] = function (d) { done(); resolve(d); };
+    params.callback = cb;
+    s.onerror = function () { done(); reject(new Error('Could not reach the server.')); };
+    s.src = ENDPOINT + '?' + new URLSearchParams(params);
+    document.head.appendChild(s);
+  });
+}
+function proofFor(pass, nonce) {
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(pass),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    .then(function (k) { return crypto.subtle.sign('HMAC', k, new TextEncoder().encode(nonce)); })
+    .then(function (sig) {
+      return [].map.call(new Uint8Array(sig), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    });
+}
+function signIn(user, pass) {
+  return jsonp({ action: 'challenge' }).then(function (c) {
+    if (!c || !c.ok) throw new Error((c && c.error) || 'Could not start sign in.');
+    return proofFor(pass, c.nonce).then(function (pr) {
+      return jsonp({ action: 'login', user: user, nonce: c.nonce, proof: pr });
+    });
+  });
+}
+
+function fmtDate(d) {
+  var p = String(d).split('-'), M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return p[2] + ' ' + M[+p[1] - 1] + ' ' + p[0];
+}
+
+function startBoard(res) {
+  SESSION = { name: res.name, role: res.role, divisions: res.divisions };
+  DATA = res.data;
+  ASOF = fmtDate(res.data.asOf);
+  document.getElementById('asof').textContent = ASOF;
+  var fa = document.getElementById('fAsOf'); if (fa) fa.textContent = ASOF;
+
+  DIVS = (res.divisions || []).map(function (k) { return { k: k, ready: true }; });
+  var keys = DIVS.map(function (d) { return d.k; });
+  if (keys.indexOf(state.div) < 0) state.div = keys[0];
+  buildDivs();
+
+  /* Only an admin may switch framing. For everyone else the role is what the
+     sheet says, not a button they can press. */
+  var sel = document.querySelector('.roleSel');
+  if (SESSION.role !== 'admin') { state.role = 'dso'; sel.hidden = true; }
+  else { sel.hidden = false; }
+
+  var who = document.getElementById('who');
+  document.getElementById('whoName').textContent = SESSION.name;
+  who.hidden = false;
+
+  document.getElementById('loginGate').hidden = true;
+  state.filter = roles(derive(state.div).T, state.div)[state.role].filter;
   render();
-}).catch(function(err){
-  document.getElementById('leadSub').textContent='Could not load the stock data.';
-  document.getElementById('tbody').innerHTML='<tr><td style="padding:22px 14px;color:var(--crit)">'+
-    'Could not load data.json ('+err.message+'). Reload the page; if it keeps failing the data file needs to be published again.</td></tr>';
+}
+
+/* The packaged apps used to carry the stock inside them, so they worked with
+   no signal. Now that everything arrives at sign-in, keep the last good
+   answer so a DSO out of coverage still sees yesterday's board instead of an
+   error. */
+function remember(res) {
+  try { localStorage.setItem('ims_cache', JSON.stringify(res)); } catch (e) {}
+}
+function recall() {
+  try { return JSON.parse(localStorage.getItem('ims_cache') || 'null'); } catch (e) { return null; }
+}
+function showStale(res, why) {
+  startBoard(res);
+  var el = document.getElementById('leadSub');
+  if (el) el.textContent = why + ' Showing the last figures this device received, from ' +
+    fmtDate(res.data.asOf) + '.';
+}
+
+function askSignIn(message) {
+  var gate = document.getElementById('loginGate');
+  var form = document.getElementById('lgForm');
+  var u = document.getElementById('lgUser'), pw = document.getElementById('lgPass');
+  var go = document.getElementById('lgGo'), msg = document.getElementById('lgMsg');
+  gate.hidden = false;
+  msg.textContent = message || '';
+  try { u.value = localStorage.getItem('ims_user') || ''; } catch (e) {}
+  setTimeout(function () { (u.value ? pw : u).focus(); }, 60);
+
+  form.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (!u.value.trim() || !pw.value) { msg.textContent = 'Enter your username and password.'; return; }
+    go.disabled = true; go.textContent = 'Signing in…'; msg.textContent = '';
+    signIn(u.value.trim(), pw.value).then(function (res) {
+      if (!res || !res.ok) {
+        go.disabled = false; go.textContent = 'Sign in';
+        msg.textContent = (res && res.error) || 'Could not sign in.';
+        pw.select(); return;
+      }
+      try {
+        localStorage.setItem('ims_user', u.value.trim());
+        localStorage.setItem('ims_pass', pw.value);
+      } catch (e) {}
+      go.disabled = false; go.textContent = 'Sign in';
+      pw.value = '';
+      remember(res);
+      startBoard(res);
+    }, function (err) {
+      go.disabled = false; go.textContent = 'Sign in';
+      msg.textContent = err.message;
+    });
+  };
+}
+
+document.getElementById('logout').addEventListener('click', function () {
+  try { localStorage.removeItem('ims_pass'); } catch (e) {}
+  location.reload();
 });
+
+(function boot() {
+  var su = null, sp = null;
+  try { su = localStorage.getItem('ims_user'); sp = localStorage.getItem('ims_pass'); } catch (e) {}
+  if (!su || !sp) { askSignIn(''); return; }
+  document.getElementById('tbody').innerHTML =
+    '<tr><td style="padding:22px 14px;color:var(--ink2)">Loading stock data…</td></tr>';
+  signIn(su, sp).then(function (res) {
+    if (res && res.ok) { remember(res); startBoard(res); return; }
+    try { localStorage.removeItem('ims_pass'); } catch (e) {}
+    askSignIn((res && res.error) || 'Please sign in again.');
+  }, function (err) {
+    /* Could not reach the server — that is a bad network, not a bad password,
+       so do not throw the user back to a sign-in form they cannot complete. */
+    var cached = recall();
+    if (cached && cached.ok) { showStale(cached, 'No connection.'); return; }
+    askSignIn(err.message);
+  });
+})();
 })();
 </script>
 <script>

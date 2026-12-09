@@ -1,5 +1,5 @@
 /* Offline shell. Bumping CACHE drops the old copy on the next visit. */
-const CACHE = 'stockboard-v2';
+const CACHE = 'stockboard-v3';
 const SHELL = [
   './', './index.html', './web-bridge.js', './gate.css', './fonts.css', './data.enc',
   './manifest.webmanifest',
@@ -28,6 +28,13 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
 
+  /* Only ever touch our own files. A cross-origin request — the login and
+     data API on script.google.com — must go straight to the network: the
+     offline fallback below would otherwise answer an API call with this
+     page's HTML, which is exactly what happened the first time it was
+     tried. */
+  if (new URL(e.request.url).origin !== self.location.origin) return;
+
   if (LIVE.test(new URL(e.request.url, self.location.href).pathname)) {
     // Network first, falling back to the last good copy when offline.
     e.respondWith(
@@ -49,6 +56,8 @@ self.addEventListener('fetch', e => {
         caches.open(CACHE).then(c => c.put(e.request, copy));
       }
       return res;
-    }).catch(() => caches.match('./index.html')))
+    }).catch(() => (e.request.mode === 'navigate'
+      ? caches.match('./index.html')
+      : Promise.reject(new Error('offline')))))
   );
 });
