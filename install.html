@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Install the Stock Board — Ibaadat Enterprises</title>
+<!--
+  The install page.
+
+  The code repository is private, so a release there can only be downloaded by
+  somebody signed in to GitHub with access to it - no use to a DSO on a phone.
+  The builds are therefore published to THIS repository, which is public, and
+  this page reads the latest release straight from the public API. Nothing to
+  keep in step by hand: publish a release and the buttons follow.
+-->
+<link href="fonts.css" rel="stylesheet">
+<style>
+:root{
+  --brand:#0f5f5c; --brand2:#14807c;
+  --bg:#f3f6f5; --card:#fff; --line:#dde5e3;
+  --ink:#10201f; --ink2:#5b6d6b;
+  --ok:#14807c; --warn:#b4690e;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0b1312;--card:#121d1c;--line:#23322f;--ink:#e8f0ee;--ink2:#93a5a2;}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:'IBM Plex Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  line-height:1.5;padding:0 16px env(safe-area-inset-bottom)}
+.wrap{max-width:620px;margin:0 auto;padding:28px 0 56px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+.logo{width:44px;height:44px;border-radius:11px;background:var(--brand);color:#fff;
+  display:grid;place-items:center;font-family:Archivo,sans-serif;font-weight:700;font-size:17px;flex:none}
+h1{font-family:Archivo,sans-serif;font-size:21px;margin:0;line-height:1.2}
+.sub{color:var(--ink2);font-size:13px}
+h2{font-family:Archivo,sans-serif;font-size:15px;margin:30px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.card h3{font-family:Archivo,sans-serif;font-size:16px;margin:0 0 3px}
+.card p{margin:0;color:var(--ink2);font-size:13px}
+a.btn{display:inline-flex;align-items:center;gap:8px;margin-top:13px;
+  background:var(--brand);color:#fff;text-decoration:none;font-weight:600;font-size:14px;
+  padding:11px 18px;border-radius:10px}
+a.btn:hover{background:var(--brand2)}
+a.btn.ghost{background:transparent;color:var(--brand);border:1.5px solid var(--line)}
+.meta{font-size:12px;color:var(--ink2);margin-top:9px;font-variant-numeric:tabular-nums}
+ol{margin:10px 0 0;padding-left:20px;font-size:13px;color:var(--ink2)}
+ol li{margin:4px 0}
+.note{font-size:12.5px;color:var(--ink2);border-left:3px solid var(--line);padding:2px 0 2px 12px;margin-top:14px}
+.dim{color:var(--ink2)}
+footer{margin-top:34px;font-size:12px;color:var(--ink2);text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="logo">IB</div>
+  <div>
+    <h1>Stock Board</h1>
+    <div class="sub">Ibaadat Enterprises — install it on your device</div>
+  </div>
+</header>
+
+<div class="card">
+  <h3>Open it in the browser</h3>
+  <p>Nothing to install. Works on any phone or computer, and is always the newest version.</p>
+  <a class="btn" href="./index.html">Open the Stock Board</a>
+  <div class="meta">On a phone you can add it to your home screen: <b>Share → Add to Home Screen</b> on an iPhone, <b>⋮ → Install app</b> in Chrome.</div>
+</div>
+
+<h2>Or install the app</h2>
+
+<div class="card" id="android">
+  <h3>Android</h3>
+  <p>The board as an app, with its own icon.</p>
+  <div id="androidBody"><div class="meta">Looking for the latest build…</div></div>
+  <ol>
+    <li>Download the file below.</li>
+    <li>Open it. Android will ask to allow installs from your browser — say yes.</li>
+    <li>Tap Install.</li>
+  </ol>
+</div>
+
+<div class="card" id="windows">
+  <h3>Windows</h3>
+  <p>A desktop app for the office computers.</p>
+  <div id="windowsBody"><div class="meta">Looking for the latest build…</div></div>
+</div>
+
+<div class="note">
+  The installed apps do <b>not</b> update themselves. When the board changes, come back
+  here and install the newer version over the one you have. The browser version above
+  never needs this.
+</div>
+
+<footer>Ibaadat Enterprises LLP</footer>
+
+</div>
+
+<script>
+/* The release lives on this same public repository, so the page can work out
+   where to ask without anything being configured: the Pages host gives the
+   owner, and the first path segment gives the repository name. Falls back to
+   the known pair when the page is served from somewhere else. */
+(function(){
+  var REPO='mis2ibaadatenterprises/ibaadat-stock-board-web';
+  try{
+    var host=location.hostname.match(/^([^.]+)\.github\.io$/);
+    var seg=location.pathname.split('/').filter(Boolean);
+    if(host&&seg.length)REPO=host[1]+'/'+seg[0];
+  }catch(e){}
+
+  function mb(b){return (b/1048576).toFixed(1)+' MB';}
+  function when(s){
+    try{
+      var d=new Date(s),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return d.getDate()+' '+M[d.getMonth()]+' '+d.getFullYear();
+    }catch(e){return '';}
+  }
+  function fail(id,msg){
+    document.getElementById(id).innerHTML='<div class="meta">'+msg+'</div>';
+  }
+  function show(id,asset,version,date){
+    document.getElementById(id).innerHTML=
+      '<a class="btn" href="'+asset.browser_download_url+'">Download '+version+'</a>'+
+      '<div class="meta">'+asset.name+' · '+mb(asset.size)+' · published '+date+'</div>';
+  }
+
+  fetch('https://api.github.com/repos/'+REPO+'/releases/latest',
+        {headers:{Accept:'application/vnd.github+json'},cache:'no-store'})
+   .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+   .then(function(rel){
+     var v=(rel.tag_name||'').replace(/^v/,'')||'the latest build';
+     var d=when(rel.published_at);
+     var a=rel.assets||[];
+     /* a signed release APK in preference to a debug one */
+     var apk=a.filter(function(x){return /\.apk$/i.test(x.name)&&!/debug/i.test(x.name);})[0]
+          || a.filter(function(x){return /\.apk$/i.test(x.name);})[0];
+     var exe=a.filter(function(x){return /\.exe$/i.test(x.name);})[0];
+     apk ? show('androidBody',apk,v,d)
+         : fail('androidBody','No Android build in the latest release yet.');
+     exe ? show('windowsBody',exe,v,d)
+         : fail('windowsBody','No Windows build in the latest release yet.');
+   })
+   .catch(function(){
+     var m='Could not reach GitHub to find the latest build. '+
+           'Check your connection, or use the browser version above.';
+     fail('androidBody',m); fail('windowsBody',m);
+   });
+})();
+</script>
+</body>
+</html>
