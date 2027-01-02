@@ -172,6 +172,10 @@ tbody tr.row.open{background:var(--accentSoft)}
 tr.row.open .chev{transform:rotate(90deg)}
 .delta.c{color:var(--crit);font-weight:600}
 .delta.w{color:var(--warn);font-weight:600}
+/* The piece count, kept beside the box count so the two can be checked against
+   each other without opening the size card. */
+.inpcs{display:block;font-size:11px;color:var(--ink2);font-weight:400;font-variant-numeric:tabular-nums}
+.szact .inpcs{display:inline;margin-left:4px}
 .dim{color:var(--ink3)}
 
 /* size detail */
@@ -338,6 +342,10 @@ body.dl-ok .dlonly{display:inline-flex!important}
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"></path></svg>
       Download
     </button>
+    <button class="btn" id="refillBtn" type="button">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h10"></path><path d="M17 17l3 3 4-5"></path></svg>
+      Download refill list
+    </button>
     <button class="btn" id="reportBtn" type="button">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg>
       Report
@@ -383,6 +391,40 @@ var ST={REFILL:{cls:'c',word:'Refill'},EXCESS:{cls:'w',word:'Excess'},
         OK:{cls:'g',word:'Stock is fine'},NOPLAN:{cls:'m',word:'Not in ARS plan'}};
 function n(x){return (x==null||isNaN(x))?'—':Number(Math.round(x)).toLocaleString('en-IN');}
 function dcov(v){return (v==null)?'—':(v>=999?'999+':v.toFixed(v<10?1:0));}
+
+/* A size earns a place on the refill list two ways: it is in the ARS file and
+   below its max, or it sells more than this many a month. The second catches a
+   fast mover the ARS file has no norm for, which would otherwise never be
+   flagged. Its target is one month's sale, there being no norm to aim at. */
+var FAST_SALE=10;
+
+/* Refills are ordered in boxes, never loose pieces. The box is in the material
+   code's middle part, STYLE-PACK-COLOUR. In IC28-0105-BRNSR the pack is 0105:
+   01 boxes of 05 pieces. The SECOND pair is the box - the first says how many
+   boxes make up the pack, which is not what we order by. So 0105 and 0205 are
+   both 5 to a box, 0110 and 0210 are both 10, 0103 is 3.
+   A code with no four-digit pack has no box and stays in pieces. */
+function boxSize(m){
+  var p=String(m||'').split('-')[1]||'';
+  if(!/^\d{4}$/.test(p))return 0;
+  var b=parseInt(p.slice(2),10);
+  return b>0?b:0;
+}
+/* To the nearest whole box. A gap smaller than half a box comes out as zero on
+   purpose: a third of the shortages are a few pieces each, and rounding every
+   one of them up to a full box would order far more than the gap. Those are
+   shown as "under 1/2 box" and still sit on the refill list. */
+function boxesFor(pcs,bx){
+  if(!pcs||pcs<=0||!bx)return 0;
+  return Math.round(pcs/bx);
+}
+/* "31 boxes"; "under 1/2 box" for a gap too small to fill; pieces where the
+   material code carries no pack size. */
+function refillText(o){
+  if(!o.refill)return '';
+  if(!o.bx)return n(o.refill)+' pcs';
+  return o.rbox ? n(o.rbox)+(o.rbox===1?' box':' boxes') : 'under \u00bd box';
+}
 var DATA=null, CACHE={};
 var SESSION=null, ASOF='—';
 var ENDPOINT='https://script.google.com/macros/s/AKfycbx2Q9W22S2O0wTrfigEO5MmV1aPS8v0gzFEKlgjBNZ8YvnMuN5Nh9Dwf7i71zLaNPKPCw/exec';
@@ -398,10 +440,28 @@ function derive(div){
   if(CACHE[div])return CACHE[div];
   var raw=DATA.div[div]||[], items=[], styles=[];
   raw.forEach(function(s){
+    var bx=boxSize(s.m);
     var kids=s.sz.map(function(z){
-      var st = z.x===0 ? 'NOPLAN' : (z.c<z.x ? 'REFILL' : (z.c>z.x ? 'EXCESS' : 'OK'));
+      var inArs=z.x>0, fast=z.a>FAST_SALE;
+      var target=inArs?z.x:(fast?z.a:0);
+      var st = inArs ? (z.c<z.x ? 'REFILL' : (z.c>z.x ? 'EXCESS' : 'OK'))
+                     : (fast && z.c<target ? 'REFILL' : 'NOPLAN');
+      var need = st==='REFILL' ? Math.round(target-z.c) : 0;
+      if(need<0)need=0;
+      /* Two yardsticks, side by side. The ARS max is the norm the office has
+         set; a month's sale is what the market is actually taking. They
+         disagree often, and which to trust is the buyer's call, so the board
+         shows both rather than picking one. */
+      var mRef = inArs && z.c<z.x ? z.x-z.c : 0;
+      var mExc = inArs && z.c>z.x ? z.c-z.x : 0;
+      var aRef = z.a>0 && z.c<z.a ? Math.round(z.a-z.c) : 0;
+      var aExc = z.a>0 && z.c>z.a ? Math.round(z.c-z.a) : 0;
       return {m:s.m,c:s.c,k:s.k,s:z.s,cur:z.c,mx:z.x,rol:z.r,av:z.a,cov:z.v,h:z.h,ST:st,
-              refill: st==='REFILL'? z.x-z.c : 0,
+              bx:bx, noArs:!inArs,
+              refill: need,
+              rbox: boxesFor(need,bx),
+              mRef:mRef, mExc:mExc, mBox:boxesFor(mRef,bx),
+              aRef:aRef, aExc:aExc, aBox:boxesFor(aRef,bx),
               excess: st==='EXCESS'? z.c-z.x : 0};
     });
     items=items.concat(kids);
@@ -415,7 +475,15 @@ function derive(div){
     styles.push({m:s.m,c:s.c,k:s.k,cur:cur,av:Math.round(av*10)/10,
       cov: av>0 ? Math.round(cur/(av/30)*10)/10 : null, sp:sp, kids:kids, nsz:kids.length,
       nre:nr, nex:ne, npl:np,
+      bx:bx,
+      mRef:kids.reduce(function(a,z){return a+z.mRef;},0),
+      mExc:kids.reduce(function(a,z){return a+z.mExc;},0),
+      mBox:kids.reduce(function(a,z){return a+z.mBox;},0),
+      aRef:kids.reduce(function(a,z){return a+z.aRef;},0),
+      aExc:kids.reduce(function(a,z){return a+z.aExc;},0),
+      aBox:kids.reduce(function(a,z){return a+z.aBox;},0),
       refill:kids.reduce(function(a,z){return a+z.refill;},0),
+      rbox:kids.reduce(function(a,z){return a+z.rbox;},0),
       excess:kids.reduce(function(a,z){return a+z.excess;},0),
       ST: nr?'REFILL':(ne?'EXCESS':(np===kids.length?'NOPLAN':'OK'))});
   });
@@ -429,6 +497,10 @@ function derive(div){
     sRe:styles.filter(function(s){return s.ST==='REFILL';}).length,
     sEx:styles.filter(function(s){return s.ST==='EXCESS';}).length,
     refillU:items.reduce(function(a,z){return a+z.refill;},0),
+    refillB:items.reduce(function(a,z){return a+z.rbox;},0),
+    mBoxU:items.reduce(function(a,z){return a+z.mBox;},0),
+    aBoxU:items.reduce(function(a,z){return a+z.aBox;},0),
+    iFast:items.filter(function(z){return z.ST==='REFILL'&&z.noArs;}).length,
     excessU:items.reduce(function(a,z){return a+z.excess;},0)};
   CACHE[div]={items:items,styles:styles,T:T};
   return CACHE[div];
@@ -452,7 +524,8 @@ function panel(o){
   var body=o.items.length?'<ul class="plist">'+o.items.map(function(z){
     return '<li><div class="pname"><div class="pcode">'+z.m+'<span class="pbadge '+o.cls+'">'+z.s+'</span></div>'+
       '<div class="pmeta">'+o.meta(z)+'</div></div>'+
-      '<div class="pqty"><div class="pbig '+o.cls+'">'+n(o.qty(z))+'</div><div class="punit">'+o.unit+'</div></div></li>';
+      '<div class="pqty"><div class="pbig '+o.cls+'">'+n(o.qty(z))+'</div><div class="punit">'+
+      (typeof o.unit==='function'?o.unit(z):o.unit)+'</div></div></li>';
     }).join('')+'</ul>':'<div class="pempty">Nothing here right now.</div>';
   return '<div class="panel"><div class="phead"><span class="dot '+o.cls+'"></span><h2>'+o.title+'</h2>'+
     '<span class="cnt">'+o.total+'</span>'+
@@ -463,8 +536,10 @@ function panels(keys,D){
   if(keys.indexOf('order')>-1)
     out.push(panel({key:'order',title:'Refill these first',cls:'c',total:T.iRe+' size items',
       items:items.filter(function(z){return z.ST==='REFILL';}).sort(function(a,b){return b.refill-a.refill;}).slice(0,8),
-      meta:function(z){return 'Have '+n(z.cur)+' · max '+n(z.mx)+' · sells '+z.av+'/month · '+dcov(z.cov)+' days left';},
-      qty:function(z){return z.refill;},unit:'pcs to refill'}));
+      meta:function(z){return 'Have '+n(z.cur)+' · '+(z.noArs?'no ARS norm':'max '+n(z.mx))+
+        ' · sells '+z.av+'/month · '+n(z.refill)+' pcs'+(z.bx?' · '+n(z.bx)+'/box':'');},
+      qty:function(z){return z.rbox||z.refill;},
+      unit:function(z){return z.rbox?(z.rbox===1?'box to refill':'boxes to refill'):'pcs to refill';}}));
   if(keys.indexOf('clear')>-1)
     out.push(panel({key:'clear',title:'Clear these first',cls:'w',total:T.iEx+' size items',
       items:items.filter(function(z){return z.excess>0;}).sort(function(a,b){return b.excess-a.excess;}).slice(0,8),
@@ -480,10 +555,10 @@ function panels(keys,D){
 
 function roles(T,div){return {
  admin:{title:div+' stock position',
-  sub:'Each line is one style in one size, measured against its own ARS max stock.',
+  sub:'Each line is one style in one size, measured against its own ARS max stock. A size with no ARS norm still comes up for refill if it sells more than '+FAST_SALE+' a month. Refills are counted in boxes.',
   tiles:[{l:'Size items',v:n(T.items),note:'across '+T.styles+' styles',c:'a'},
          {l:'Stock in hand',v:n(T.units),note:'pieces on '+ASOF,c:'a'},
-         {l:'Refill',v:n(T.iRe),note:n(T.refillU)+' pcs below max · '+T.sRe+' styles',c:'c'},
+         {l:'Refill',v:n(T.iRe),note:n(T.refillB)+' boxes to refill · '+T.sRe+' styles'+(T.iFast?' · '+T.iFast+' fast movers with no ARS norm':''),c:'c'},
          {l:'Excess',v:n(T.iEx),note:n(T.excessU)+' pcs above max · '+T.sEx+' styles',c:'w'}],
   panels:['order','clear'],filter:'ALL'},
  dso:{title:div+' — what to push in the market',
@@ -517,17 +592,33 @@ function visible(D){
   });
 }
 var HEAD={
- size:['Style','Size','Stock in hand','Max stock','Avg sale / month','Refill / excess','Days left','Last 12 days','Status'],
- style:['Style','Stock in hand','Sizes','To refill','Excess','Days left','Last 12 days','Status']};
-var RIGHT=['Stock in hand','Max stock','Avg sale / month','Refill / excess','Days left','Sizes','To refill','Excess'];
+ size:['Style','Size','Stock in hand','Max stock','Avg sale / month','By max stock','By avg sale','Days left','Last 12 days','Status'],
+ style:['Style','Stock in hand','Sizes','By max stock','By avg sale','Days left','Last 12 days','Status']};
+var RIGHT=['Stock in hand','Max stock','Avg sale / month','By max stock','By avg sale','Days left','Sizes'];
 function thead(){
   return '<tr>'+HEAD[state.view].map(function(t){
     return '<th'+(RIGHT.indexOf(t)>-1?' class="r"':'')+'>'+t+'</th>';}).join('')+'</tr>';
 }
-function delta(o){
-  if(o.ST==='REFILL')return '<span class="delta c">'+n(o.refill)+' to refill</span>';
-  if(o.excess>0)return '<span class="delta w">'+n(o.excess)+' extra</span>';
+/* One cell of the two Refill / excess columns. `ref` and `exc` are pieces
+   against whichever yardstick the column is; boxes are what gets ordered, so
+   they lead, with the pieces under them. */
+function cell(o,ref,exc,box){
+  if(ref>0){
+    var t = !o.bx ? n(ref)+' pcs'
+          : box ? n(box)+(box===1?' box':' boxes')+' to refill'
+                : 'under \u00bd box';
+    return '<span class="delta c">'+t+'</span><span class="inpcs">'+n(ref)+' pcs</span>';
+  }
+  if(exc>0)return '<span class="delta w">'+n(exc)+' extra</span>';
   return '<span class="dim">—</span>';
+}
+function cellMax(o){
+  if(o.noArs)return '<span class="dim" title="This size is not in the ARS file, so it has no max stock to measure against">no norm</span>';
+  return cell(o,o.mRef,o.mExc,o.mBox);
+}
+function cellAvg(o){
+  if(!o.av)return '<span class="dim">—</span>';
+  return cell(o,o.aRef,o.aExc,o.aBox);
 }
 function sizeRow(z){
   var cls=ST[z.ST].cls;
@@ -537,14 +628,16 @@ function sizeRow(z){
    '<td class="r"><b>'+n(z.cur)+'</b></td>'+
    '<td class="r">'+n(z.mx)+'</td>'+
    '<td class="r dim">'+(z.av?z.av:'—')+'</td>'+
-   '<td class="r">'+delta(z)+'</td>'+
+   '<td class="r">'+cellMax(z)+'</td>'+
+   '<td class="r">'+cellAvg(z)+'</td>'+
    '<td class="r">'+dcov(z.cov)+'</td>'+
    '<td>'+spark(z.h,cls)+'</td>'+
    '<td><span class="pill '+cls+'">'+ST[z.ST].word+'</span></td></tr>';
 }
 function sizeCard(z){
   var cls=ST[z.ST].cls,act='';
-  if(z.ST==='REFILL')act='<div class="szact c">Refill '+n(z.refill)+' pcs</div>';
+  if(z.ST==='REFILL')act='<div class="szact c">'+(z.rbox?'Refill ':'')+refillText(z)+
+    ' <span class="inpcs">'+n(z.refill)+' pcs</span></div>';
   else if(z.excess>0)act='<div class="szact w">'+n(z.excess)+' pcs extra</div>';
   return '<div class="sz '+cls+'"><div class="szt"><span class="szname">'+z.s+'</span>'+
    '<span class="szst '+cls+'">'+ST[z.ST].word+'</span></div>'+
@@ -552,6 +645,13 @@ function sizeCard(z){
    '<div class="szrow"><span>Max stock</span><b>'+n(z.mx)+'</b></div>'+
    '<div class="szrow"><span>Reorder level</span><b>'+n(z.rol)+'</b></div>'+
    '<div class="szrow"><span>Avg sale / month</span><b>'+(z.av?z.av:'—')+'</b></div>'+
+   '<div class="szrow"><span>Pieces per box</span><b>'+(z.bx?n(z.bx):'—')+'</b></div>'+
+   '<div class="szrow"><span>By max stock</span><b>'+(z.noArs?'no norm':
+      (z.mRef?(z.mBox?n(z.mBox)+(z.mBox===1?' box':' boxes'):'under \u00bd box')+' to refill':
+       z.mExc?n(z.mExc)+' extra':'—'))+'</b></div>'+
+   '<div class="szrow"><span>By avg sale</span><b>'+(!z.av?'—':
+      (z.aRef?(z.aBox?n(z.aBox)+(z.aBox===1?' box':' boxes'):'under \u00bd box')+' to refill':
+       z.aExc?n(z.aExc)+' extra':'—'))+'</b></div>'+
    '<div class="szrow"><span>Days left</span><b>'+dcov(z.cov)+'</b></div>'+act+'</div>';
 }
 function styleRow(s){
@@ -560,8 +660,8 @@ function styleRow(s){
    '<td><span class="stripe '+cls+'"></span><span class="chev">›</span> <span class="scode">'+s.c+'</span> <span class="scol">'+s.k+'</span></td>'+
    '<td class="r"><b>'+n(s.cur)+'</b></td>'+
    '<td class="r dim">'+s.nsz+'</td>'+
-   '<td class="r">'+(s.nre?'<span class="sizecount"><b class="c">'+s.nre+'</b> of '+s.nsz+' · '+n(s.refill)+' pcs</span>':'<span class="dim">—</span>')+'</td>'+
-   '<td class="r">'+(s.nex?'<span class="sizecount"><b class="w">'+s.nex+'</b> of '+s.nsz+' · '+n(s.excess)+' pcs</span>':'<span class="dim">—</span>')+'</td>'+
+   '<td class="r">'+cell(s,s.mRef,s.mExc,s.mBox)+'</td>'+
+   '<td class="r">'+cellAvg(s)+'</td>'+
    '<td class="r">'+dcov(s.cov)+'</td>'+
    '<td>'+spark(s.sp,cls)+'</td>'+
    '<td><span class="pill '+cls+'">'+ST[s.ST].word+'</span>'+
@@ -603,7 +703,8 @@ function render(){
    : '<tr><td colspan="'+cols+'" style="padding:22px 14px;color:var(--ink2)">Nothing matches that search. Clear the box or pick another filter.</td></tr>';
   document.getElementById('foot').innerHTML= state.view==='size'
    ? 'Showing <b>'+rows.length+'</b> of '+T.items+' style + size items in '+state.div+'. '+
-     T.iNp+' items have no max stock in the ARS file, so they are never flagged. '+
+     T.iNp+' items have no max stock in the ARS file and sell '+FAST_SALE+' a month or fewer, so they are never flagged. '+
+     'There are two refill columns: <b>By max stock</b> measures against the ARS norm, <b>By avg sale</b> against one month\u2019s sale. Both are in boxes, rounded to the nearest whole box, the box size taken from the pack code in the material number; a gap under half a box reads <b>under \u00bd box</b>. '+
      '<b>Days left</b> is stock in hand divided by the daily sale (avg sale per month ÷ 30).'
    : 'Showing <b>'+rows.length+'</b> of '+T.styles+' '+state.div+' styles. Stock in hand is the style total; the refill and excess figures count how many of its sizes need action. Tap a style for the size-by-size view.';
 }
@@ -650,11 +751,11 @@ document.getElementById('copyBtn').addEventListener('click',function(){
   if(!DATA)return;
   var rows=visible(derive(state.div)),head,body;
   if(state.view==='size'){
-    head=['Division','Material','Size','Stock in hand','Max stock','Reorder level','Avg sale per month','Refill','Excess','Days left','Status'].join('\t');
-    body=rows.map(function(z){return [state.div,z.m,z.s,z.cur,z.mx,z.rol,z.av,z.refill||'',z.excess||'',z.cov==null?'':z.cov,ST[z.ST].word].join('\t');}).join('\n');
+    head=SIZEHEAD.join('\t');
+    body=rows.map(function(z){return sizeTSVRow(z).join('\t');}).join('\n');
   }else{
-    head=['Division','Material','Stock in hand','Sizes','Sizes to refill','Pcs to refill','Sizes excess','Pcs excess','Days left','Status'].join('\t');
-    body=rows.map(function(s){return [state.div,s.m,s.cur,s.nsz,s.nre,s.refill||'',s.nex,s.excess||'',s.cov==null?'':s.cov,ST[s.ST].word].join('\t');}).join('\n');
+    head=STYLEHEAD.join('\t');
+    body=rows.map(function(s){return styleTSVRow(s).join('\t');}).join('\n');
   }
   var txt=head+'\n'+body;
   if(navigator.clipboard&&navigator.clipboard.writeText){
@@ -678,14 +779,23 @@ function sectionRows(key,D){
   if(key==='clear')return it.filter(function(z){return z.excess>0;}).sort(function(a,b){return b.excess-a.excess;});
   return it.filter(function(z){return z.cur===0&&z.mx>0;}).sort(function(a,b){return b.mx-a.mx;});
 }
-var SIZEHEAD=['Division','Material','Size','Stock in hand','Max stock','Reorder level','Avg sale per month','Refill','Excess','Days left','Status'];
-function sizeTSVRow(z){return [state.div,z.m,z.s,z.cur,z.mx,z.rol,z.av,z.refill||'',z.excess||'',z.cov==null?'':z.cov,ST[z.ST].word];}
-var STYLEHEAD=['Division','Material','Colour','Stock in hand','Sizes','Sizes to refill','Pcs to refill','Sizes excess','Pcs excess','Avg sale per month','Days left','Status'];
-function styleTSVRow(s){return [state.div,s.m,s.k,s.cur,s.nsz,s.nre,s.refill||'',s.nex,s.excess||'',s.av,s.cov==null?'':s.cov,ST[s.ST].word];}
+var SIZEHEAD=['Division','Material','Size','Stock in hand','Max stock','Reorder level','Avg sale per month','Pcs per box',
+  'Boxes to refill by max','Pcs to refill by max','Excess by max',
+  'Boxes to refill by avg sale','Pcs to refill by avg sale','Excess by avg sale','Days left','Status'];
+function sizeTSVRow(z){return [state.div,z.m,z.s,z.cur,z.mx,z.rol,z.av,z.bx||'',
+  z.mBox||'',z.mRef||'',z.mExc||'',z.aBox||'',z.aRef||'',z.aExc||'',z.cov==null?'':z.cov,ST[z.ST].word];}
+var STYLEHEAD=['Division','Material','Colour','Stock in hand','Sizes','Sizes to refill','Pcs per box',
+  'Boxes to refill by max','Pcs to refill by max','Excess by max',
+  'Boxes to refill by avg sale','Pcs to refill by avg sale','Excess by avg sale','Avg sale per month','Days left','Status'];
+function styleTSVRow(s){return [state.div,s.m,s.k,s.cur,s.nsz,s.nre,s.bx||'',
+  s.mBox||'',s.mRef||'',s.mExc||'',s.aBox||'',s.aRef||'',s.aExc||'',s.av,s.cov==null?'':s.cov,ST[s.ST].word];}
 function summaryRows(T){return [
   ['Division',state.div],['Stock as on',DATA.asOf],
   ['Styles',T.styles],['Style + size items',T.items],['Stock in hand (pcs)',T.units],
-  ['Items to refill',T.iRe],['Pieces to refill',T.refillU],
+  ['Items to refill',T.iRe],['Boxes to refill',T.refillB],['Pieces to refill',T.refillU],
+  ['Boxes to refill measured by ARS max',T.mBoxU],
+  ['Boxes to refill measured by avg sale',T.aBoxU],
+  ['Fast movers with no ARS norm (sell over '+FAST_SALE+'/month)',T.iFast],
   ['Items in excess',T.iEx],['Pieces in excess',T.excessU],
   ['Items exactly at max',T.iOk],['Items with zero stock',T.iOut],
   ['Items with no ARS max',T.iNp]];}
@@ -833,6 +943,27 @@ function repSecs(which){
           {name:'Size wise',head:SIZEHEAD,rows:REP.size}];
 }
 var REPNAME={sum:'summary',style:'style-wise',size:'size-wise',all:'full-report'};
+
+/* ---- the refill list ----
+   The short sheet the buyer actually orders from: what to refill, and how
+   many boxes, measured both ways. No stock, no max, no days left - those are
+   on the board if they are wanted. The whole division, not the filtered view,
+   because this is an order list rather than a copy of what is on screen. */
+var REFILLHEAD=['Item','Boxes by max stock','Boxes by avg sale'];
+function refillListRows(D){
+  return D.items.filter(function(z){return z.mRef>0||z.aRef>0;})
+    .sort(function(a,b){return (b.mBox-a.mBox)||(b.aBox-a.aBox)||(b.mRef-a.mRef);})
+    .map(function(z){return [z.m+' '+z.s, z.mBox, z.aBox];});
+}
+document.getElementById('refillBtn').addEventListener('click',function(){
+  if(!DATA)return;
+  var rows=refillListRows(derive(state.div));
+  if(!rows.length){toast('Nothing to refill in '+state.div+' right now.');return;}
+  askFormat(state.div+' refill list',
+    rows.length+' items to refill, in boxes. Choose how you want the file.',
+    slug('Ibaadat '+state.div+' refill list '+DATA.asOf),
+    [{name:'Refill list',head:REFILLHEAD,rows:rows}]);
+});
 document.getElementById('reportBtn').addEventListener('click',function(){if(DATA)openReport();});
 document.getElementById('rClose').addEventListener('click',closeReport);
 document.getElementById('ovl').addEventListener('click',function(e){if(e.target.id==='ovl')closeReport();});
